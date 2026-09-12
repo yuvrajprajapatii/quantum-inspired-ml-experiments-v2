@@ -8,9 +8,6 @@
 > 
 >Because this work was originally developed locally without strict version tracking, certain files may require structural alignment and refinement. The current repository represents the earliest verified experimental phase. Further optimization, documentation, and algorithmic consistency checks are in progress — please wait for the next structured push, which will include refined modules and updated benchmarks.
 
-> The original experimental repository was first pushed on 30 December, but due to an accidental inclusion of sensitive information and a README typo, that version was made private. This public version was re-uploaded after corrections.
-
->For verification, a screenshot of the initial repository’s commit history is available at: [early push](media/early_push.jpg).
 
 ---
 
