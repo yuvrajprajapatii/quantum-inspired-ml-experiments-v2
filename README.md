@@ -113,7 +113,7 @@ The [plotting script](scripts/plot_benchmarks.py) checks the fold scores and tim
 
 ### Historical figures
 
-<summary>View the five original figures from the earlier experiments</summary>
+Five original figures from the earlier experiments</summary>
 
 These plots and the comparison table come from the [original experiments](https://github.com/yuvrajprajapatii/quantum-inspired-ml-experiments-v2/tree/1cb47ff91ccce2063b95af43c74897f31ee84def/results). They use different runs and include a dataset labeled MNIST. The [historical audit](docs/improvement-log.md#historical-benchmark-audit) explains the timing discrepancies and limits of the significance and scaling claims. Use the verified figures above for the current code.
 
