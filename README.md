@@ -2,7 +2,7 @@
 
 Does a low-rank tensor approximation improve a classical classifier? This project compares tensor-train prototypes with dense class means, random forests and support vector machines. It also tests grouped dimensionality reduction and bounded population search. All experiments run on a CPU.
 
-[Run the experiments](#run-from-the-project-root) · [Full metrics](results/verified/summary.csv) · [Improvement log](docs/improvement-log.md) · [Python example](#use-the-code)
+[Visualizations](#visualizations) · [Run the experiments](#run-from-the-project-root) · [Full metrics](results/verified/summary.csv) · [Improvement log](docs/improvement-log.md) · [Python example](#use-the-code)
 
 ## Verified benchmarks
 
@@ -62,6 +62,83 @@ See [all search trials](results/verified/search.json). These results describe pe
 The classification runs used seed 42, a single numerical thread and preprocessing fitted separately within each training fold. The linked JSON files contain split indices, dataset fingerprints, estimator seeds, timings and scores. Fold means are unweighted. Overlapping training sets make these descriptive comparisons.
 
 The recorded environment was Linux x86-64 with Python 3.12.16, NumPy 2.3.5, SciPy 1.17.0 and scikit-learn 1.8.0. Install the [pinned dependencies](requirements.txt) to reproduce the runs. The test suite covers all model families and the benchmark runner.
+
+## Visualizations
+
+These figures use the [verified classification runs](results/verified/summary.csv) and [search trials](results/verified/search.json). The original figures are in the [historical gallery](#historical-figures).
+
+### Classification accuracy
+
+![Mean accuracy for 15 models. The standardized SVM leads on Wine at 98.32%. The raw SVM leads on Digits at 98.59% and synthetic data at 87.58%.](results/verified/figures/classification-accuracy.png)
+
+Standardization changed the SVM's mean accuracy from 67.88% to 98.32% on Wine. On the synthetic dataset the raw SVM scored higher, so the benchmark retains both versions.
+
+### Accuracy versus training time
+
+![Accuracy against mean fit time on a logarithmic scale. The rank-two hybrid trains faster than the 100-tree forest on all three datasets, with lower accuracy.](results/verified/figures/accuracy-vs-time.png)
+
+Each point represents one model. On Digits, the raw SVM reached 98.59% with a mean fit time of 37.80 ms. The rank-two hybrid reached 89.33% in 90.99 ms.
+
+### Fit and prediction times
+
+![Mean fit and batch prediction times for the mapped forest, dense hybrid, rank-two hybrid and 100-tree forest, grouped by dataset.](results/verified/figures/fit-and-predict.png)
+
+The 100-tree forest took longer to fit on synthetic data, yet it predicted a full test batch in 16.63 ms compared with 45.43 ms for the rank-two hybrid. Each timing column has its own scale within each dataset.
+
+### Effect of the tensor rank
+
+![Paired fold results for rank-two versus dense prototypes. Rank two wins 2 of 15 folds on Wine, 3 on Digits and 3 on synthetic data.](results/verified/figures/rank-effect.png)
+
+The two hybrids tied on 12 of the 15 Wine folds. Each symbol shows the direction of the accuracy change on a matched fold. The right column shows the mean change in percentage points.
+
+### Search quality
+
+![At 1,200 evaluations per method, population search achieved a mean best score closer to zero than random search on all three objectives.](results/verified/figures/search-quality.png)
+
+The same five seeds were used for both methods. Each objective has its own scale because the scores span several orders of magnitude.
+
+<details>
+<summary>Regenerate the five benchmark figures</summary>
+
+Run these commands from the repository root in the project environment. Matplotlib is only needed for plotting.
+
+```bash
+python -m pip install matplotlib==3.10.8
+python -m scripts.plot_benchmarks
+```
+
+The [plotting script](scripts/plot_benchmarks.py) checks the fold scores and timing means in the saved JSON files before writing PNGs to [results/verified/figures](results/verified/figures). It does not retrain models or change the benchmark data.
+
+</details>
+
+### Historical figures
+
+<details>
+<summary>View the five original figures from the earlier experiments</summary>
+
+These plots and the comparison table come from the [original experiments](https://github.com/yuvrajprajapatii/quantum-inspired-ml-experiments-v2/tree/1cb47ff91ccce2063b95af43c74897f31ee84def/results). They use different runs and include a dataset labeled MNIST. The [historical audit](docs/improvement-log.md#historical-benchmark-audit) explains the timing discrepancies and limits of the significance and scaling claims. Use the verified figures above for the current code.
+
+#### Original scaling analysis
+
+![Historical log-log training time plot for the quantum-inspired classifier and random forest.](results/figures/figure4_scaling.png)
+
+#### Original dimensionality comparison
+
+![Historical accuracy and training time plotted against the feature count.](results/figures/dimensionality_scaling.png)
+
+#### Original speed and accuracy comparison
+
+![Historical scatter plot comparing training time and accuracy for three model families.](results/figures/speed_accuracy_tradeoff.png)
+
+#### Original statistical significance heatmaps
+
+![Historical significance categories for Wine, the dataset labeled MNIST and synthetic data.](results/figures/statistical_significance_heatmap.png)
+
+#### Original algorithm comparison table
+
+![Historical table of mean accuracy, training time and prediction time.](results/figures/algorithm_comparison_table.png)
+
+</details>
 
 ## Run from the project root
 
