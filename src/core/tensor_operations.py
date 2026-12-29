@@ -1,121 +1,119 @@
-"""
-Core Tensor Operations Module.
-
-Date: September 2025
-Version: 1.0.0
-"""
+"""Tensor helpers. The learning models use real arrays and the NumPy backend."""
+from math import isqrt, prod
+from numbers import Integral, Real
 
 import numpy as np
-from typing import Tuple, List, Optional, Union
-from numpy.typing import NDArray
-import logging
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+
+def positive_int(value, name):
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return int(value)
+
+
+def unit_interval(value, name):
+    if isinstance(value, bool) or not isinstance(value, Real) or not 0 <= value <= 1:
+        raise ValueError(f"{name} must be in [0, 1]")
+    return float(value)
 
 
 class TensorOperations:
-    """Core tensor operations with validation and error handling."""
-    
     @staticmethod
-    def validate_tensor(
-        tensor: NDArray,
-        name: str = "tensor",
-        min_ndim: Optional[int] = None,
-        max_ndim: Optional[int] = None
-    ) -> None:
-        """Validate tensor with detailed error messages."""
+    def validate_tensor(tensor, name="tensor", min_ndim=None, max_ndim=None):
         if not isinstance(tensor, np.ndarray):
-            raise TypeError(f"{name} must be numpy array, got {type(tensor).__name__}")
-        
+            raise TypeError(f"{name} must be a numpy array")
         if min_ndim is not None and tensor.ndim < min_ndim:
-            raise ValueError(f"{name} must have at least {min_ndim} dimensions, got {tensor.ndim}")
-        
+            raise ValueError(f"{name} needs at least {min_ndim} dimensions")
         if max_ndim is not None and tensor.ndim > max_ndim:
-            raise ValueError(f"{name} must have at most {max_ndim} dimensions, got {tensor.ndim}")
-    
+            raise ValueError(f"{name} needs at most {max_ndim} dimensions")
+
     @staticmethod
-    def safe_reshape(tensor: NDArray, target_shape: Tuple[int, ...], name: str = "tensor") -> NDArray:
-        """Safely reshape tensor with validation."""
+    def safe_reshape(tensor, target_shape, name="tensor"):
+        """Allow NumPy's single inferred dimension and add context on failure."""
         TensorOperations.validate_tensor(tensor, name)
-        
-        current_size = np.prod(tensor.shape)
-        target_size = np.prod(target_shape)
-        
-        if current_size != target_size:
-            raise ValueError(
-                f"Cannot reshape {name} from {tensor.shape} to {target_shape}. "
-                f"Element count mismatch: {current_size} != {target_size}"
-            )
-        
-        return tensor.reshape(target_shape)
-    
-    @staticmethod
-    def compute_svd(
-        matrix: NDArray,
-        bond_dim: Optional[int] = None,
-        full_matrices: bool = False
-    ) -> Tuple[NDArray, NDArray, NDArray]:
-        """Compute truncated SVD with optional bond dimension limit."""
-        TensorOperations.validate_tensor(matrix, "matrix", min_ndim=2, max_ndim=2)
-        
-        if matrix.size == 0:
-            raise ValueError("Cannot compute SVD of empty matrix")
-        
+        if any(d < -1 for d in target_shape):
+            raise ValueError("only -1 can stand for an inferred dimension")
         try:
-            U, S, Vt = np.linalg.svd(matrix, full_matrices=full_matrices)
-            V = Vt.T
-        except np.linalg.LinAlgError as e:
-            raise ValueError(f"SVD computation failed: {e}")
-        
-        if bond_dim is not None:
-            max_rank = min(bond_dim, len(S))
-            U = U[:, :max_rank]
-            S = S[:max_rank]
-            V = V[:, :max_rank]
-        
-        return U, S, V
-    
+            return tensor.reshape(target_shape)
+        except ValueError as exc:
+            raise ValueError(f"cannot reshape {name} from {tensor.shape} to {target_shape}") from exc
+
     @staticmethod
-    def factorize_dimensions(d: int, n_factors: int = 3, balance: bool = True) -> List[int]:
-        """Factorize dimension into n_factors for tensor reshaping."""
-        if d <= 0:
-            raise ValueError(f"Dimension must be positive, got {d}")
-        
-        # Find prime factorization
-        factors = []
-        temp = d
-        for p in range(2, int(np.sqrt(d)) + 1):
-            while temp % p == 0:
-                factors.append(p)
-                temp //= p
-        if temp > 1:
-            factors.append(temp)
-        
-        if not factors:
-            factors = [d]
-        
-        # Combine factors to get desired number
-        if len(factors) < n_factors:
-            factors.extend([1] * (n_factors - len(factors)))
-        elif len(factors) > n_factors:
-            while len(factors) > n_factors:
-                factors.sort()
-                factors[0] = factors[0] * factors[1]
-                factors.pop(1)
-        
-        if balance:
-            factors.sort()
-        
-        return factors
+    def compute_svd(matrix, bond_dim=None, full_matrices=False):
+        """Return U, s, V. Reconstruct reduced factors as (U * s) @ V.conj().T."""
+        TensorOperations.validate_tensor(matrix, "matrix", 2, 2)
+        if matrix.size == 0 or not np.isfinite(matrix).all():
+            raise ValueError("SVD requires a nonempty finite matrix")
+        if bond_dim is not None:
+            bond_dim = positive_int(bond_dim, "bond_dim")
+        u, s, vh = np.linalg.svd(matrix, full_matrices=full_matrices and bond_dim is None)
+        if bond_dim is not None:
+            u, s, vh = u[:, :bond_dim], s[:bond_dim], vh[:bond_dim]
+        return u, s, vh.conj().T
+
+    @staticmethod
+    def factorize_dimensions(d, n_factors=3, balance=True):
+        """Exact factorization, greedily distributing large prime factors."""
+        d = positive_int(d, "d")
+        count = positive_int(n_factors, "n_factors")
+        primes = []
+        p = 2
+        while p <= isqrt(d):
+            while d % p == 0:
+                primes.append(p)
+                d //= p
+            p += 1
+        if d > 1:
+            primes.append(d)
+        factors = [1] * count
+        for prime in reversed(primes):
+            factors[factors.index(min(factors))] *= prime
+        return sorted(factors) if balance else factors
 
 
-# Convenience functions
-def safe_reshape(*args, **kwargs):
-    return TensorOperations.safe_reshape(*args, **kwargs)
+safe_reshape = TensorOperations.safe_reshape
+compute_svd = TensorOperations.compute_svd
+factorize_dimensions = TensorOperations.factorize_dimensions
 
-def compute_svd(*args, **kwargs):
-    return TensorOperations.compute_svd(*args, **kwargs)
 
-def factorize_dimensions(*args, **kwargs):
-    return TensorOperations.factorize_dimensions(*args, **kwargs)
+def padded_shape(width, order):
+    """Choose near-balanced sides with room for every feature, including primes."""
+    remaining = positive_int(width, "width")
+    order = positive_int(order, "order")
+    if order > 32:
+        raise ValueError("order must be at most 32")
+    shape = []
+    for modes in range(order, 1, -1):
+        side = max(1, round(remaining ** (1 / modes)))
+        shape.append(side)
+        remaining = (remaining + side - 1) // side
+    return (*shape, remaining)
+
+
+def tt_approximation(vector, shape, bond_dim):
+    """TT-SVD followed by one dense reconstruction for batched prototype scoring.
+
+    Returns the unpadded vector. None is the no-decomposition control.
+    """
+    if vector.ndim != 1 or prod(shape) < vector.size:
+        raise ValueError("expected a vector that fits the tensor shape")
+    if bond_dim is None:
+        return vector.copy()
+    rank = positive_int(bond_dim, "bond_dim")
+    rest = np.pad(vector, (0, prod(shape) - vector.size))
+    cores = []
+    left = 1
+    for side in shape[:-1]:
+        u, s, v = compute_svd(rest.reshape(left * side, -1), rank)
+        cores.append(u.reshape(left, side, len(s)))
+        rest = s[:, None] * v.conj().T
+        left = len(s)
+    result = rest.reshape(left, shape[-1], 1)
+    for core in reversed(cores):
+        result = np.tensordot(core, result, axes=(-1, 0))
+    return result.ravel()[:vector.size].copy()
+
+
+def unit_rows(X):
+    norms = np.linalg.norm(X, axis=1, keepdims=True)
+    return np.divide(X, norms, out=np.zeros_like(X, dtype=float), where=norms > 0)

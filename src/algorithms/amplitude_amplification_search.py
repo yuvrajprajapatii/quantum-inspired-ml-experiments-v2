@@ -1,203 +1,79 @@
-# amplitude_amplification_search.py
+"""Bounded classical population search. Larger objective values are better."""
+from math import isfinite, sqrt
+from numbers import Real
+
 import numpy as np
-from scipy.optimize import minimize
-import time
-import matplotlib.pyplot as plt
+
+from src.core.tensor_operations import positive_int
+
+
+def _limits(bounds, dimensions):
+    limits = np.asarray(bounds, dtype=float)
+    if limits.shape == (2,):
+        limits = np.tile(limits, (dimensions, 1))
+    if limits.shape != (dimensions, 2) or not np.isfinite(limits).all():
+        raise ValueError("provide one finite (low, high) pair or one pair per dimension")
+    low, high = limits.T
+    if np.any(low >= high) or not np.isfinite(high - low).all():
+        raise ValueError("each dimension requires a finite, positive span")
+    return low, high
+
 
 class AmplitudeAmplificationSearch:
-    """
-    Classical implementation of quantum amplitude amplification
-    Achieves O(√N) iterations vs O(N) classical search
-    """
-    
+    """Resample top-scoring points, perturb them and keep some uniform exploration."""
+
     def __init__(self, random_state=42):
         self.random_state = random_state
-        np.random.seed(random_state)
-    
-    def _oracle(self, x, target_function, threshold=None):
-        """Oracle function - marks good solutions"""
-        value = target_function(x)
-        if threshold is None:
-            # Dynamic threshold based on current best
-            return value > getattr(self, 'current_best', -np.inf)
-        return value > threshold
-    
-    def _diffusion_operator(self, population, oracle_results):
-        """Quantum-inspired diffusion operator (amplitude amplification)"""
-        n_good = np.sum(oracle_results)
-        n_total = len(population)
-        
-        if n_good == 0 or n_good == n_total:
-            return population
-        
-        # Amplitude amplification: boost probability of good solutions
-        amplification_factor = np.sqrt(n_total / n_good) if n_good > 0 else 1.0
-        
-        # Create new population with amplified good solutions
-        new_population = []
-        good_solutions = population[oracle_results]
-        bad_solutions = population[~oracle_results]
-        
-        # Amplify good solutions (quantum superposition principle)
-        n_amplified_good = min(int(n_good * amplification_factor), n_total // 2)
-        if len(good_solutions) > 0:
-            amplified_indices = np.random.choice(len(good_solutions), 
-                                               n_amplified_good, replace=True)
-            new_population.extend(good_solutions[amplified_indices])
-        
-        # Fill remaining with exploration (quantum randomness)
-        remaining = n_total - len(new_population)
-        if remaining > 0:
-            # Mix of good and bad solutions with noise
-            if len(good_solutions) > 0 and len(bad_solutions) > 0:
-                mixed_solutions = np.vstack([good_solutions, bad_solutions])
-            elif len(good_solutions) > 0:
-                mixed_solutions = good_solutions
-            else:
-                mixed_solutions = bad_solutions
-            
-            for _ in range(remaining):
-                base_solution = mixed_solutions[np.random.randint(len(mixed_solutions))]
-                # Add quantum noise
-                noise = np.random.normal(0, 0.1, base_solution.shape)
-                new_population.append(base_solution + noise)
-        
-        return np.array(new_population)
-    
-    def search(self, target_function, dimensions, bounds=(-5, 5), 
+
+    def search(self, target_function, dimensions, bounds=(-5, 5),
                population_size=100, max_iterations=None, tolerance=1e-6):
-        """
-        Amplitude amplification search algorithm
-        
-        Args:
-            target_function: Function to optimize (higher is better)
-            dimensions: Problem dimensionality
-            bounds: Search space bounds
-            population_size: Size of search population
-            max_iterations: Maximum iterations (None for theoretical optimal)
-            tolerance: Convergence tolerance
-        """
+        """Maximize a deterministic scalar objective. Set tolerance=0 for a fixed budget."""
+        d = positive_int(dimensions, "dimensions")
+        n = positive_int(population_size, "population_size")
+        if n < 2:
+            raise ValueError("population_size must be at least two")
         if max_iterations is None:
-            # Theoretical quantum advantage: O(√N) iterations
-            max_iterations = int(np.sqrt(population_size * dimensions))
-        
-        # Initialize random population
-        if isinstance(bounds, tuple):
-            bounds = [bounds] * dimensions
-        
-        population = np.random.uniform([b[0] for b in bounds], 
-                                     [b[1] for b in bounds], 
-                                     (population_size, dimensions))
-        
+            max_iterations = int(sqrt(n * d))  # Historical default budget heuristic.
+        steps = positive_int(max_iterations, "max_iterations")
+        if not isinstance(tolerance, Real) or not isfinite(tolerance) or tolerance < 0:
+            raise ValueError("tolerance must be finite and nonnegative")
+        low, high = _limits(bounds, d)
+        rng = np.random.default_rng(self.random_state)
+        population = rng.uniform(low, high, size=(n, d))
         best_value = -np.inf
         best_solution = None
-        convergence_history = []
-        
-        for iteration in range(max_iterations):
-            # Evaluate population
-            values = np.array([target_function(x) for x in population])
-            
-            # Update best solution
-            current_best_idx = np.argmax(values)
-            current_best_value = values[current_best_idx]
-            
-            if current_best_value > best_value:
-                best_value = current_best_value
-                best_solution = population[current_best_idx].copy()
-                self.current_best = best_value
-            
-            convergence_history.append(best_value)
-            
-            # Check convergence
-            if iteration > 10:
-                recent_improvement = convergence_history[-1] - convergence_history[-10]
-                if abs(recent_improvement) < tolerance:
-                    break
-            
-            # Oracle marking
-            oracle_results = np.array([self._oracle(x, target_function) for x in population])
-            
-            # Amplitude amplification step
-            population = self._diffusion_operator(population, oracle_results)
-        
+        history = []
+        for step in range(steps):
+            values = np.asarray([target_function(point.copy()) for point in population], dtype=float)
+            if values.shape != (n,) or not np.isfinite(values).all():
+                raise ValueError("the objective must return one finite scalar per point")
+            winner = values.argmax()
+            if values[winner] > best_value:
+                best_value = float(values[winner])
+                best_solution = population[winner].copy()
+            history.append(best_value)
+            if step + 1 == steps or (step >= 10 and history[-1] - history[-11] < tolerance):
+                break
+
+            # Rank already-computed scores. Track the champion outside the population.
+            elite_count = max(1, n // 4)
+            elite = population[np.argpartition(-values, elite_count - 1)[:elite_count]]
+            explore = max(1, n // 10)
+            parents = elite[rng.integers(elite_count, size=n - explore)]
+            parents[0] = best_solution
+            scale = (high - low) * 0.1 * (0.01 ** ((step + 1) / steps))
+            offspring = parents + rng.normal(size=parents.shape) * scale
+            # Fold points back across the boundaries instead of accumulating clipped duplicates.
+            span = high - low
+            population[:n - explore] = high - np.abs((offspring - low) % (2 * span) - span)
+            np.clip(population, low, high, out=population)
+            population[n - explore:] = rng.uniform(low, high, size=(explore, d))
+
+        self.current_best = best_value
         return {
-            'best_solution': best_solution,
-            'best_value': best_value,
-            'iterations': iteration + 1,
-            'convergence_history': convergence_history,
-            'theoretical_iterations': int(np.sqrt(population_size * dimensions))
+            "best_solution": best_solution,
+            "best_value": best_value,
+            "iterations": len(history),
+            "evaluations": len(history) * n,
+            "convergence_history": history,
         }
-
-def test_amplitude_amplification():
-    """Test AAS on optimization problems"""
-    
-    # Test functions
-    def sphere_function(x):
-        """Simple sphere function (higher is better version)"""
-        return -(np.sum(x**2))
-    
-    def rastrigin_function(x):
-        """Rastrigin function (higher is better version)"""
-        A = 10
-        n = len(x)
-        return -(A * n + np.sum(x**2 - A * np.cos(2 * np.pi * x)))
-    
-    def rosenbrock_function(x):
-        """Rosenbrock function (higher is better version)"""
-        return -np.sum(100 * (x[1:] - x[:-1]**2)**2 + (1 - x[:-1])**2)
-    
-    test_functions = {
-        'Sphere': sphere_function,
-        'Rastrigin': rastrigin_function,
-        'Rosenbrock': rosenbrock_function
-    }
-    
-    dimensions = [10, 50, 100]
-    results = {}
-    
-    for func_name, func in test_functions.items():
-        results[func_name] = {}
-        
-        for dim in dimensions:
-            print(f"\nTesting {func_name} function in {dim}D")
-            
-            # Amplitude Amplification Search
-            aas = AmplitudeAmplificationSearch(random_state=42)
-            start_time = time.time()
-            aas_result = aas.search(func, dim, bounds=(-5, 5), population_size=200)
-            aas_time = time.time() - start_time
-            
-            # Classical Random Search baseline
-            start_time = time.time()
-            best_classical = -np.inf
-            classical_iterations = aas_result['theoretical_iterations'] * 10  # More iterations for fair comparison
-            
-            for _ in range(classical_iterations):
-                x = np.random.uniform(-5, 5, dim)
-                value = func(x)
-                if value > best_classical:
-                    best_classical = value
-            
-            classical_time = time.time() - start_time
-            
-            results[func_name][dim] = {
-                'aas_value': aas_result['best_value'],
-                'aas_iterations': aas_result['iterations'],
-                'aas_time': aas_time,
-                'classical_value': best_classical,
-                'classical_iterations': classical_iterations,
-                'classical_time': classical_time,
-                'theoretical_advantage': classical_iterations / aas_result['iterations'],
-                'practical_speedup': classical_time / aas_time if aas_time > 0 else 0
-            }
-            
-            print(f"AAS: Value={aas_result['best_value']:.3f}, Iterations={aas_result['iterations']}")
-            print(f"Classical: Value={best_classical:.3f}, Iterations={classical_iterations}")
-            print(f"Theoretical advantage: {results[func_name][dim]['theoretical_advantage']:.2f}x")
-            print(f"Practical speedup: {results[func_name][dim]['practical_speedup']:.2f}x")
-    
-    return results
-
-if __name__ == "__main__":
-    results = test_amplitude_amplification()
-    print("\nFinal Results:", results)

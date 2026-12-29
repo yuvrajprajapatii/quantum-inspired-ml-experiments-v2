@@ -1,0 +1,152 @@
+[
+  {
+    "function": "sphere",
+    "seed": 42,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -1.1559400702645568,
+    "random_search": -22.092751860476742
+  },
+  {
+    "function": "sphere",
+    "seed": 43,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -0.4071314766951404,
+    "random_search": -20.476303321359147
+  },
+  {
+    "function": "sphere",
+    "seed": 44,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -1.4834593488310008,
+    "random_search": -16.138058169326545
+  },
+  {
+    "function": "sphere",
+    "seed": 45,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -0.42413984447936587,
+    "random_search": -12.579900030397608
+  },
+  {
+    "function": "sphere",
+    "seed": 46,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -0.9830740298712226,
+    "random_search": -19.23990322469118
+  },
+  {
+    "function": "rastrigin",
+    "seed": 42,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -27.164065647781257,
+    "random_search": -95.80952540207153
+  },
+  {
+    "function": "rastrigin",
+    "seed": 43,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -22.954262363021883,
+    "random_search": -84.34577714381048
+  },
+  {
+    "function": "rastrigin",
+    "seed": 44,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -25.614300147627006,
+    "random_search": -77.65034575505086
+  },
+  {
+    "function": "rastrigin",
+    "seed": 45,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -18.999612643441523,
+    "random_search": -87.24806879344911
+  },
+  {
+    "function": "rastrigin",
+    "seed": 46,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -27.513504420668525,
+    "random_search": -78.2558192263079
+  },
+  {
+    "function": "rosenbrock",
+    "seed": 42,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -465.61350497941334,
+    "random_search": -6888.156427204854
+  },
+  {
+    "function": "rosenbrock",
+    "seed": 43,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -211.77680098411162,
+    "random_search": -6812.908437723027
+  },
+  {
+    "function": "rosenbrock",
+    "seed": 44,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -243.51416620229932,
+    "random_search": -4816.138194542445
+  },
+  {
+    "function": "rosenbrock",
+    "seed": 45,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -86.62756366855953,
+    "random_search": -6734.484863227174
+  },
+  {
+    "function": "rosenbrock",
+    "seed": 46,
+    "dimensions": 10,
+    "population": 40,
+    "steps": 30,
+    "calls_per_method": 1200,
+    "search": -67.21990328696916,
+    "random_search": -9334.923385941971
+  }
+]

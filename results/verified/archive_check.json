@@ -1,0 +1,106 @@
+{
+  "holdout_fit_ratio": 43.75948886202728,
+  "summary_fields_checked": 54,
+  "summary_disagreements": [],
+  "datasets": {
+    "wine": {
+      "runs": 15,
+      "minimum_counts_if_three_folds": [
+        60,
+        59,
+        59
+      ],
+      "archived_p": 0.0015904885454691758,
+      "recalculated_p": 0.001590488545469176,
+      "fit_ratio": 4.544260347311905,
+      "csv_mean_disagreements": [
+        [
+          "Enhanced_TNC",
+          "Training_Time"
+        ],
+        [
+          "Enhanced_TNC",
+          "Predict_Time"
+        ],
+        [
+          "RandomForest",
+          "Training_Time"
+        ]
+      ]
+    },
+    "mnist": {
+      "runs": 15,
+      "minimum_counts_if_three_folds": [
+        334,
+        333,
+        333
+      ],
+      "archived_p": 9.235830721533302e-12,
+      "recalculated_p": 9.23583072153329e-12,
+      "fit_ratio": 4.532028546093158,
+      "csv_mean_disagreements": [
+        [
+          "Enhanced_TNC",
+          "Training_Time"
+        ],
+        [
+          "Enhanced_TNC",
+          "Predict_Time"
+        ],
+        [
+          "RandomForest",
+          "Training_Time"
+        ],
+        [
+          "RandomForest",
+          "Predict_Time"
+        ],
+        [
+          "SVM",
+          "Training_Time"
+        ],
+        [
+          "SVM",
+          "Predict_Time"
+        ]
+      ]
+    },
+    "synthetic_2000d": {
+      "runs": 15,
+      "minimum_counts_if_three_folds": [
+        334,
+        333,
+        333
+      ],
+      "archived_p": 0.01431196070069725,
+      "recalculated_p": 0.014311960700697245,
+      "fit_ratio": 5.102079664134126,
+      "csv_mean_disagreements": [
+        [
+          "Enhanced_TNC",
+          "Training_Time"
+        ],
+        [
+          "Enhanced_TNC",
+          "Predict_Time"
+        ],
+        [
+          "RandomForest",
+          "Training_Time"
+        ],
+        [
+          "RandomForest",
+          "Predict_Time"
+        ],
+        [
+          "SVM",
+          "Training_Time"
+        ],
+        [
+          "SVM",
+          "Predict_Time"
+        ]
+      ]
+    }
+  }
+}

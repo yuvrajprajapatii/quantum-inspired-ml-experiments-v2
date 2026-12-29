@@ -1,326 +1,166 @@
-# simplified_quantum_inspired_ml.py
+"""Training-only sampling, real random projections and a two-forest blend."""
+from time import perf_counter
+
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin, TransformerMixin
-from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.decomposition import PCA
-from sklearn.metrics import accuracy_score
-from sklearn.model_selection import train_test_split
-import time
+from sklearn.preprocessing import StandardScaler
+from sklearn.utils.multiclass import check_classification_targets
+from sklearn.utils.validation import check_is_fitted, validate_data
 
-class QuantumInspiredSampler(BaseEstimator, TransformerMixin):
+from src.core.tensor_operations import positive_int, unit_interval
+
+
+class QuantumInspiredSampler(BaseEstimator):
+    """Use fit_resample on training folds. transform scales all incoming rows.
+
+    Sampling changes row counts, so this is intentionally a sampler, not a
+    standard sklearn Pipeline transformer. A supervised draw reserves one
+    observation per class before filling the remaining weighted sample.
     """
-    Simplified quantum-inspired sampling using amplitude amplification principles
-    Focuses on sample selection rather than complex tensor operations
-    """
-    
+
     def __init__(self, n_samples_fraction=0.5, n_iterations=5, random_state=42):
         self.n_samples_fraction = n_samples_fraction
         self.n_iterations = n_iterations
         self.random_state = random_state
-        self.scaler = StandardScaler()
-        
-    def _amplitude_based_sampling(self, X, y=None):
-        """Select samples based on quantum-inspired amplitude amplification"""
-        n_samples, n_features = X.shape
-        target_samples = int(n_samples * self.n_samples_fraction)
-        
-        # Calculate "amplitude" for each sample (distance from centroid)
-        centroid = np.mean(X, axis=0)
-        distances = np.linalg.norm(X - centroid, axis=1)
-        
-        # Iterative amplitude amplification
-        probabilities = np.ones(n_samples) / n_samples
-        
-        for iteration in range(self.n_iterations):
-            # Mark "good" samples (those with interesting patterns)
-            good_samples = distances > np.median(distances)
-            
-            # Amplify probabilities of good samples
-            if np.sum(good_samples) > 0:
-                amplification_factor = np.sqrt(n_samples / np.sum(good_samples))
-                probabilities[good_samples] *= min(amplification_factor, 2.0)
-            
-            # Normalize probabilities
-            probabilities /= np.sum(probabilities)
-            
-            # Update distances based on probability-weighted centroid
-            weighted_centroid = np.average(X, weights=probabilities, axis=0)
-            distances = np.linalg.norm(X - weighted_centroid, axis=1)
-        
-        # Select samples based on final probabilities
-        selected_indices = np.random.choice(n_samples, target_samples, 
-                                          replace=False, p=probabilities)
-        
-        return selected_indices
-    
-    def fit(self, X, y=None):
-        """Fit the quantum-inspired sampler"""
-        np.random.seed(self.random_state)
-        X_scaled = self.scaler.fit_transform(X)
-        self.selected_indices_ = self._amplitude_based_sampling(X_scaled, y)
-        return self
-    
-    def transform(self, X):
-        """Apply quantum-inspired sampling to data"""
-        X_scaled = self.scaler.transform(X)
-        return X_scaled[self.selected_indices_]
-    
-    def fit_transform(self, X, y=None):
-        """Fit and transform in one step"""
-        self.fit(X, y)
-        return self.transform(X), y[self.selected_indices_] if y is not None else None
 
-class QuantumInspiredDimensionalityReducer(BaseEstimator, TransformerMixin):
-    """
-    Simplified quantum-inspired dimensionality reduction using superposition principles
-    """
-    
+    def fit(self, X, y=None):
+        if y is None:
+            X = validate_data(self, X, dtype=float)
+        else:
+            X, y = validate_data(self, X, y, dtype=float)
+            check_classification_targets(y)
+        fraction = unit_interval(self.n_samples_fraction, "n_samples_fraction")
+        if fraction == 0:
+            raise ValueError("n_samples_fraction must be positive")
+        n = len(X)
+        target = max(1, int(n * fraction))
+        labels = [] if y is None else np.unique(y)
+        if target < len(labels):
+            raise ValueError("requested sample is too small to represent every class")
+        rng = np.random.default_rng(self.random_state)
+        self.scaler_ = StandardScaler()
+        scaled = self.scaler_.fit_transform(X)
+        weights = np.full(n, 1 / n)
+        for _ in range(positive_int(self.n_iterations, "n_iterations")):
+            center = weights @ scaled
+            distances = np.linalg.norm(scaled - center, axis=1)
+            far = distances > np.median(distances)
+            if not far.any():
+                break
+            weights[far] *= min(np.sqrt(n / far.sum()), 2.0)
+            weights = np.maximum(weights, np.finfo(float).eps)
+            weights /= weights.sum()
+        reserved = [rng.choice(np.flatnonzero(y == c)) for c in labels]
+        weights[reserved] = 0
+        remaining = target - len(reserved)
+        indices = np.array(reserved, dtype=int)
+        if remaining:
+            extra = rng.choice(n, remaining, replace=False, p=weights / weights.sum())
+            indices = np.concatenate((indices, extra))
+        self.selected_indices_ = rng.permutation(indices)
+        return self
+
+    def transform(self, X):
+        """Scale any batch without using the training row indices."""
+        check_is_fitted(self, "selected_indices_")
+        return self.scaler_.transform(validate_data(self, X, reset=False, dtype=float))
+
+    def fit_resample(self, X, y=None):
+        self.fit(X, y)
+        idx = self.selected_indices_
+        return self.transform(X)[idx], None if y is None else np.asarray(y)[idx]
+
+    def fit_transform(self, X, y=None):
+        """Historical tuple-returning API. Prefer fit_resample for new code."""
+        return self.fit_resample(X, y)
+
+
+class QuantumInspiredDimensionalityReducer(TransformerMixin, BaseEstimator):
+    """Standardization and a random orthonormal projection with planar rotations."""
+
     def __init__(self, n_components=50, superposition_layers=3, random_state=42):
         self.n_components = n_components
         self.superposition_layers = superposition_layers
         self.random_state = random_state
-        self.scaler = StandardScaler()
-        
-    def _create_superposition_matrix(self, n_features, n_components):
-        """Create quantum-inspired superposition transformation matrix"""
-        # Initialize with random unitary-like matrix
-        np.random.seed(self.random_state)
-        matrix = np.random.randn(n_features, n_components)
-        
-        # Make it approximately unitary (quantum-inspired)
-        Q, R = np.linalg.qr(matrix)
-        
-        # Add superposition structure - each output is weighted combination of inputs
-        for layer in range(self.superposition_layers):
-            # Create interference patterns
-            phase_shifts = np.random.uniform(-np.pi, np.pi, n_components)
-            interference = np.cos(phase_shifts) + 1j * np.sin(phase_shifts)
-            
-            # Apply to matrix (take real part for classical computation)
-            Q = Q @ np.diag(np.real(interference))
-        
-        return Q[:, :n_components]
-    
-    def fit(self, X, y=None):
-        """Fit the quantum-inspired dimensionality reducer"""
-        X_scaled = self.scaler.fit_transform(X)
-        n_features = X_scaled.shape[1]
-        
-        # Create superposition transformation matrix
-        self.transformation_matrix_ = self._create_superposition_matrix(
-            n_features, self.n_components
-        )
-        
-        return self
-    
-    def transform(self, X):
-        """Transform data using quantum-inspired superposition"""
-        X_scaled = self.scaler.transform(X)
-        return X_scaled @ self.transformation_matrix_
 
-class HybridQuantumClassifier(BaseEstimator, ClassifierMixin):
-    """
-    Hybrid quantum-inspired classifier combining multiple QI techniques
-    """
-    
-    def __init__(self, use_qi_sampling=True, use_qi_reduction=True, 
+    def fit(self, X, y=None):
+        X = validate_data(self, X, dtype=float)
+        k = positive_int(self.n_components, "n_components")
+        if k > X.shape[1]:
+            raise ValueError("n_components cannot exceed the input width")
+        layers = self.superposition_layers
+        if isinstance(layers, bool) or not isinstance(layers, (int, np.integer)) or layers < 0:
+            raise ValueError("superposition_layers must be a nonnegative integer")
+        self.scaler_ = StandardScaler().fit(X)
+        rng = np.random.default_rng(self.random_state)
+        basis = np.linalg.qr(rng.standard_normal((X.shape[1], k)), mode="reduced")[0]
+        for _ in range(layers):
+            order = rng.permutation(k)[:2 * (k // 2)]
+            a, b = order[::2], order[1::2]
+            theta = rng.uniform(-np.pi, np.pi, size=len(a))
+            u, v = basis[:, a], basis[:, b]
+            basis[:, a] = u * np.cos(theta) - v * np.sin(theta)
+            basis[:, b] = u * np.sin(theta) + v * np.cos(theta)
+        self.transformation_matrix_ = basis
+        return self
+
+    def transform(self, X):
+        check_is_fitted(self, "transformation_matrix_")
+        X = validate_data(self, X, reset=False, dtype=float)
+        return self.scaler_.transform(X) @ self.transformation_matrix_
+
+
+class HybridQuantumClassifier(ClassifierMixin, BaseEstimator):
+    """Combine a forest on preprocessed rows and a smaller forest on raw data."""
+
+    def __init__(self, use_qi_sampling=True, use_qi_reduction=True,
                  classical_weight=0.3, random_state=42):
         self.use_qi_sampling = use_qi_sampling
         self.use_qi_reduction = use_qi_reduction
         self.classical_weight = classical_weight
         self.random_state = random_state
-        
+
     def fit(self, X, y):
-        """Train hybrid quantum-inspired classifier"""
-        np.random.seed(self.random_state)
-        
-        # Store original data
-        X_original, y_original = X.copy(), y.copy()
-        
-        # Apply quantum-inspired preprocessing
-        preprocessing_time = time.time()
-        
+        X, y = validate_data(self, X, y, dtype=float)
+        check_classification_targets(y)
+        self.weight_ = unit_interval(self.classical_weight, "classical_weight")
+        self.classes_ = np.unique(y)
+        self.sampler_ = self.reducer_ = None
+        selected, labels = X, y
+        start = perf_counter()
         if self.use_qi_sampling and len(X) > 100:
-            # Quantum-inspired sample selection
-            sampler = QuantumInspiredSampler(n_samples_fraction=0.7, random_state=self.random_state)
-            X_sampled, y_sampled = sampler.fit_transform(X, y)
-            X, y = X_sampled, y_sampled
-        
+            self.sampler_ = QuantumInspiredSampler(0.7, random_state=self.random_state)
+            selected, labels = self.sampler_.fit_resample(X, y)
         if self.use_qi_reduction and X.shape[1] > 50:
-            # Quantum-inspired dimensionality reduction
-            reducer = QuantumInspiredDimensionalityReducer(
-                n_components=min(50, X.shape[1]//2), random_state=self.random_state
+            self.reducer_ = QuantumInspiredDimensionalityReducer(
+                min(50, X.shape[1] // 2), random_state=self.random_state
             )
-            X = reducer.fit_transform(X)
-            self.reducer_ = reducer
-        else:
-            self.reducer_ = None
-        
-        self.preprocessing_time_ = time.time() - preprocessing_time
-        
-        # Train quantum-inspired model (lightweight RF)
-        training_time = time.time()
+            selected = self.reducer_.fit_transform(selected)
+        self.preprocessing_time_ = perf_counter() - start
+        start = perf_counter()
         self.qi_model_ = RandomForestClassifier(
-            n_estimators=20, max_depth=10, random_state=self.random_state
-        )
-        self.qi_model_.fit(X, y)
-        
-        # Train classical backup model on original data
+            n_estimators=20, max_depth=10, random_state=self.random_state, n_jobs=1
+        ).fit(selected, labels)
         self.classical_model_ = RandomForestClassifier(
-            n_estimators=10, max_depth=5, random_state=self.random_state
-        )
-        self.classical_model_.fit(X_original, y_original)
-        
-        self.training_time_ = time.time() - training_time
-        self.classes_ = np.unique(y_original)
-        
+            n_estimators=10, max_depth=5, random_state=self.random_state, n_jobs=1
+        ).fit(X, y)
+        self.training_time_ = perf_counter() - start
+        # Both sklearn forests sort their labels. The sampler retains every class.
+        for model in (self.qi_model_, self.classical_model_):
+            if not np.array_equal(model.classes_, self.classes_):
+                raise RuntimeError("forest class columns do not match training labels")
         return self
-    
+
     def predict_proba(self, X):
-        """Predict probabilities using hybrid approach"""
-        # Quantum-inspired prediction
-        X_qi = X.copy()
+        check_is_fitted(self, "classical_model_")
+        X = validate_data(self, X, reset=False, dtype=float)
+        processed = self.sampler_.transform(X) if self.sampler_ is not None else X
         if self.reducer_ is not None:
-            X_qi = self.reducer_.transform(X_qi)
-        
-        qi_proba = self.qi_model_.predict_proba(X_qi)
-        
-        # Classical prediction
-        classical_proba = self.classical_model_.predict_proba(X)
-        
-        # Hybrid combination
-        hybrid_proba = (1 - self.classical_weight) * qi_proba + self.classical_weight * classical_proba
-        
-        return hybrid_proba
-    
+            processed = self.reducer_.transform(processed)
+        return ((1 - self.weight_) * self.qi_model_.predict_proba(processed)
+                + self.weight_ * self.classical_model_.predict_proba(X))
+
     def predict(self, X):
-        """Predict classes using hybrid approach"""
         probabilities = self.predict_proba(X)
-        return self.classes_[np.argmax(probabilities, axis=1)]
-
-def comprehensive_benchmark():
-    """Comprehensive benchmark of simplified quantum-inspired algorithms"""
-    from sklearn.datasets import load_wine
-    from sklearn.ensemble import RandomForestClassifier
-    from sklearn.svm import SVC
-    
-    # Load datasets
-    datasets = {
-        'wine': load_wine(return_X_y=True),
-        'mnist': (np.load('datasets/mnist.npz', allow_pickle=True)['X'][:2000], 
-                 np.load('datasets/mnist.npz', allow_pickle=True)['y'][:2000]),
-        'synthetic_2000d': (np.load('datasets/synthetic_2000d.npz', allow_pickle=True)['X'], 
-                           np.load('datasets/synthetic_2000d.npz', allow_pickle=True)['y'])
-    }
-    
-    results = {}
-    
-    for dataset_name, (X, y) in datasets.items():
-        print(f"\n=== Benchmarking on {dataset_name} ===")
-        print(f"Dataset shape: {X.shape}, Classes: {len(np.unique(y))}")
-        
-        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, 
-                                                            random_state=42, stratify=y)
-        
-        results[dataset_name] = {}
-        
-        # Test configurations
-        configs = [
-            {'name': 'HybridQI_Full', 'use_qi_sampling': True, 'use_qi_reduction': True},
-            {'name': 'HybridQI_Sampling', 'use_qi_sampling': True, 'use_qi_reduction': False},
-            {'name': 'HybridQI_Reduction', 'use_qi_sampling': False, 'use_qi_reduction': True}
-        ]
-        
-        for config in configs:
-            print(f"\nTesting {config['name']}...")
-            
-            try:
-                start_time = time.time()
-                
-                hqc = HybridQuantumClassifier(
-                    use_qi_sampling=config['use_qi_sampling'],
-                    use_qi_reduction=config['use_qi_reduction'],
-                    classical_weight=0.2,
-                    random_state=42
-                )
-                
-                hqc.fit(X_train, y_train)
-                y_pred = hqc.predict(X_test)
-                
-                total_time = time.time() - start_time
-                accuracy = accuracy_score(y_test, y_pred)
-                
-                results[dataset_name][config['name']] = {
-                    'accuracy': accuracy,
-                    'total_time': total_time,
-                    'preprocessing_time': hqc.preprocessing_time_,
-                    'training_time': hqc.training_time_
-                }
-                
-                print(f"  Accuracy: {accuracy:.3f}")
-                print(f"  Total Time: {total_time:.3f}s")
-                print(f"  Preprocessing: {hqc.preprocessing_time_:.3f}s")
-                print(f"  Training: {hqc.training_time_:.3f}s")
-                
-            except Exception as e:
-                print(f"  Error: {e}")
-                results[dataset_name][config['name']] = {'error': str(e)}
-        
-        # Classical baselines
-        print(f"\nTesting classical baselines...")
-        
-        # Random Forest
-        start_time = time.time()
-        rf = RandomForestClassifier(n_estimators=100, random_state=42)
-        rf.fit(X_train, y_train)
-        rf_pred = rf.predict(X_test)
-        rf_time = time.time() - start_time
-        rf_accuracy = accuracy_score(y_test, rf_pred)
-        
-        results[dataset_name]['RandomForest'] = {
-            'accuracy': rf_accuracy,
-            'total_time': rf_time
-        }
-        
-        # SVM
-        start_time = time.time()
-        svm = SVC(random_state=42)
-        svm.fit(X_train, y_train)
-        svm_pred = svm.predict(X_test)
-        svm_time = time.time() - start_time
-        svm_accuracy = accuracy_score(y_test, svm_pred)
-        
-        results[dataset_name]['SVM'] = {
-            'accuracy': svm_accuracy,
-            'total_time': svm_time
-        }
-        
-        print(f"  RandomForest: Acc={rf_accuracy:.3f}, Time={rf_time:.3f}s")
-        print(f"  SVM: Acc={svm_accuracy:.3f}, Time={svm_time:.3f}s")
-        
-        # Speed comparison
-        best_qi_time = min([results[dataset_name][config['name']]['total_time'] 
-                          for config in configs 
-                          if 'error' not in results[dataset_name][config['name']]])
-        
-        rf_speedup = rf_time / best_qi_time if best_qi_time > 0 else 0
-        svm_speedup = svm_time / best_qi_time if best_qi_time > 0 else 0
-        
-        print(f"\nSpeedup Analysis:")
-        print(f"  Best QI time: {best_qi_time:.3f}s")
-        print(f"  Speedup vs RF: {rf_speedup:.1f}x")
-        print(f"  Speedup vs SVM: {svm_speedup:.1f}x")
-    
-    return results
-
-if __name__ == "__main__":
-    results = comprehensive_benchmark()
-    
-    print("\n=== SIMPLIFIED QUANTUM-INSPIRED ML RESULTS ===")
-    for dataset, dataset_results in results.items():
-        if isinstance(dataset_results, dict):
-            print(f"\n{dataset.upper()}:")
-            for method, metrics in dataset_results.items():
-                if 'error' not in metrics:
-                    print(f"  {method}: Acc={metrics['accuracy']:.3f}, Time={metrics['total_time']:.3f}s")
+        return self.classes_[probabilities.argmax(axis=1)]
